@@ -1,0 +1,48 @@
+name: api-test
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      restful-booker:
+        image: mwinteringham/restfulbooker
+        ports:
+          - 3001:3001
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install deps
+        run: pip install -r requirements.txt
+
+      - name: Wait for service
+        run: |
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:3001/ping || true)
+            if [ "$code" = "201" ]; then echo "ready after ${i} tries"; exit 0; fi
+            sleep 2
+          done
+          echo "service not ready"; exit 1
+
+      - name: Run pytest
+        env:
+          BASE_URL: http://localhost:3001
+          PYTHONUTF8: "1"
+        run: pytest -v --alluredir=allure-results
+
+      - name: Upload allure results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-results
+          path: allure-results

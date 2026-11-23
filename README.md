@@ -1,5 +1,8 @@
 # qa-restful-booker
 
+![api-test](https://github.com/wangxuyao1216/qa-restful-booker/actions/workflows/api-test.yml/badge.svg)
+
+
 基于 pytest + requests 的接口自动化测试框架，被测系统为开源靶场 [restful-booker](https://github.com/mwinteringham/restful-booker)。
 
 ## 技术栈
@@ -86,7 +89,9 @@ allure serve allure-results
 URL、请求头、超时、日志统一收在 `api/base.py`。换域名或加统一签名只改一处，几十条用例不用动。
 
 **为什么 fixture 用 session 级**
-`api` 复用 TCP 连接；`token` 整个会话只登录一次，避免每条用例都打 `/auth`。代价是 token 失效会影响后续用例，这类场景单独写函数级 fixture 覆盖。
+`api` 复用 TCP 连接；`token` 整个会话只登录一次，避免每条用例都打 `/auth`。
+
+这个选择有边界：`/auth` 签发的 token 有效期约 10 分钟，而 session 级 fixture 一轮只登录一次。当前 39 条跑 2 秒，无影响；一旦用例规模增长到单轮超过 token 有效期，所有需要鉴权的用例会连续 403。届时的正确改法是加一个「捕获 403 → 重新 `/auth` → 重试一次」的 fixture，而不是把 scope 降到 function 级——后者会让每条用例都多打一次 `/auth`，拿执行时间换稳定性，不划算。
 
 **为什么断言要看真实响应，不按直觉写**
 `/auth` 密码错误时返回的是 `200` + `{"reason": "Bad credentials"}`，而不是 `401`。用例按接口真实行为断言，否则测试会假绿。
@@ -104,7 +109,7 @@ URL、请求头、超时、日志统一收在 `api/base.py`。换域名或加统
 
 | # | 现象 | 实测 | 应有行为 | 影响 |
 |---|---|---|---|---|
-| 1 | `PUT /booking/{不存在id}`、`DELETE /booking/{不存在id}` | 405 | 404 | 客户端无法区分"资源不存在"与"方法不支持"，重试逻辑走错分支 |
+| 1 | `PUT` / `DELETE` 一个不存在的 id | 405，且响应**无 `Allow` 头** | 404 | 客户端无法区分"资源不存在"与"方法不支持"，重试逻辑走错分支；405 按 RFC 9110 必须带 `Allow`，它没给，说明是兜底 handler 而不是按 405 语义返回 |
 | 2 | `POST /booking` 缺任一必填字段（含空 body） | 500 | 400 | 无入参校验层，NPE 直接冒到 5xx，污染错误率监控 |
 | 3 | `totalprice="abc"` | 200，落库 `null` | 400 | 脏数据静默入库，账单/统计按 null 处理会算错钱 |
 | 4 | `checkin="2026-13-45"` | 200，落库 `0NaN-aN-aN` | 400 | 非法日期入库，按日期查询与排序全部失真 |
@@ -142,5 +147,7 @@ URL、请求头、超时、日志统一收在 `api/base.py`。换域名或加统
 - [x] 骨架搭建：目录分层、请求基类、三个 fixture
 - [x] 鉴权用例（ping / 登录成功 / 登录失败）
 - [x] booking CRUD 正向用例 + YAML 参数化
-- [ ] 异常用例（缺字段、类型错误、越权、不存在 id）+ JSON Schema
+- [x] 异常用例 27 条（缺字段 / 类型错误 / 非法日期 / 不存在 id / 无 token / 越权）+ JSON Schema 契约校验
 - [ ] Allure 报告 + GitHub Actions
+
+当前用例总数 **39 条**（正向 12 / 异常 27），连跑两遍库内记录数稳定 8 条。

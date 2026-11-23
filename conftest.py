@@ -7,10 +7,12 @@
    代价是 token 一旦失效会影响后续用例，所以另有一个函数级 fixture 用于"token 失效"的异常用例。
 """
 
+import json
 import os
 
 import pytest
 import requests
+from jsonschema import validate
 from api.auth_api import AuthAPI
 from pathlib import Path
 import yaml
@@ -66,3 +68,31 @@ def booking_id(api, base_url, created_ids):
     bid = r.json()["bookingid"]
     created_ids.append(bid)
     return bid
+
+
+# ---------------- 契约校验（JSON Schema） ----------------
+
+SCHEMA_DIR = Path(__file__).parent / "schemas"
+
+
+def load_schema(name: str) -> dict:
+    """按文件名加载 schema。故意不做跨文件 $ref，避免每个调用方都要配 resolver。"""
+    return json.loads((SCHEMA_DIR / f"{name}.json").read_text(encoding="utf-8"))
+
+
+@pytest.fixture
+def assert_booking_schema():
+    """校验预订单结构。
+
+    envelope=True：先校验 POST 的外层信封（bookingid + booking），再单独校验内层资源；
+    默认：直接校验 GET /booking/{id} 返回的资源对象。
+    """
+
+    def _check(body: dict, envelope: bool = False) -> None:
+        if envelope:
+            validate(instance=body, schema=load_schema("booking_create_response"))
+            validate(instance=body["booking"], schema=load_schema("booking"))
+        else:
+            validate(instance=body, schema=load_schema("booking"))
+
+    return _check

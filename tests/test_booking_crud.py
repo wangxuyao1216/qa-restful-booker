@@ -5,20 +5,22 @@ CREATE_CASES = load_case("create")
 
 
 @pytest.mark.parametrize("case", CREATE_CASES, ids=[c["case"] for c in CREATE_CASES])
-def test_create_booking(api, base_url, created_ids, case):
+def test_create_booking(api, base_url, created_ids, case, assert_booking_schema):
     r = api.post(f"{base_url}/booking", json=case["payload"])
     assert r.status_code == 200, r.text
     body = r.json()
     created_ids.append(body["bookingid"])
     assert isinstance(body["bookingid"], int)
+    assert_booking_schema(body, envelope=True)          # 契约校验：信封 + 内层资源
     assert body["booking"]["firstname"] == case["payload"]["firstname"]
     assert body["booking"]["totalprice"] == case["payload"]["totalprice"]
 
 @pytest.mark.smoke
-def test_get_booking_by_id(api, base_url, booking_id):
+def test_get_booking_by_id(api, base_url, booking_id, assert_booking_schema):
     r = api.get(f"{base_url}/booking/{booking_id}")
     assert r.status_code == 200, r.text
     body = r.json()
+    assert_booking_schema(body)                         # 契约校验：资源结构
     assert body["firstname"] == BASE_PAYLOAD["firstname"]
     assert body["totalprice"] == BASE_PAYLOAD["totalprice"]
     assert body["bookingdates"]["checkin"] == BASE_PAYLOAD["bookingdates"]["checkin"]

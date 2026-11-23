@@ -22,17 +22,22 @@
 
 ```
 qa-restful-booker/
-├── conftest.py              # 全局 fixture：base_url / api session / token
+├── conftest.py              # 全局 fixture：base_url / api session / token / 数据清理 / schema 校验
 ├── api/
 │   ├── base.py              # 请求基类：URL 拼接、超时、日志、状态码断言
 │   ├── auth_api.py          # POST /auth
 │   ├── booking_api.py       # booking 资源 CRUD
 │   └── payloads.py          # 请求体模板
 ├── data/                    # 测试数据（YAML）
-├── schemas/                 # JSON Schema
+├── schemas/                 # JSON Schema 契约
 ├── tests/
 │   ├── test_auth.py         # 鉴权用例
-│   └── ...
+│   ├── test_booking_crud.py # CRUD 正向用例（YAML 参数化）
+│   └── test_booking_negative.py  # 异常/边界用例（27 条）
+├── scripts/
+│   └── probe_negative.py    # 异常行为探针，先探后写，输出实测状态码
+├── docs/
+│   └── actual-behavior.md   # 33 项实测行为记录（已知缺陷来源）
 ├── pytest.ini
 ├── requirements.txt
 └── .github/workflows/       # CI
@@ -85,6 +90,29 @@ URL、请求头、超时、日志统一收在 `api/base.py`。换域名或加统
 
 **为什么断言要看真实响应，不按直觉写**
 `/auth` 密码错误时返回的是 `200` + `{"reason": "Bad credentials"}`，而不是 `401`。用例按接口真实行为断言，否则测试会假绿。
+同理，`DELETE /booking/{id}` 成功返回的是 `201` 而不是 `204`，`PUT` 不存在的 id 返回 `405` 而不是 `404`——这些都是实测结论，记录在 `docs/actual-behavior.md`，改靶场版本后重跑 `scripts/probe_negative.py` 校准。
+
+**为什么先写探针脚本，再写异常用例**
+异常用例最容易写错的地方是"按规范猜状态码"。`scripts/probe_negative.py` 把 33 种输入的实测结果一次性打出来，用例只负责断言已确认的行为。这样每条异常用例都对应一条真实证据，而不是对文档的想象。
+
+**为什么契约校验要分两个 schema 文件**
+`schemas/booking.json` 描述资源本身，`schemas/booking_create_response.json` 只描述 POST 的外层信封（`bookingid` + `booking`）。刻意不用跨文件 `$ref`——`jsonschema` 解析相对 `$ref` 需要配 resolver 和 base URI，为省这一行配置让每个调用方都背一层复杂度不值。校验入口统一收在 `assert_booking_schema` fixture 里。
+
+## 已知缺陷（实测，非推测）
+
+异常用例断言的就是这些行为的当前值。它们同时是"如何定位问题"的素材，来源见 `docs/actual-behavior.md`。
+
+| # | 现象 | 实测 | 应有行为 | 影响 |
+|---|---|---|---|---|
+| 1 | `PUT /booking/{不存在id}`、`DELETE /booking/{不存在id}` | 405 | 404 | 客户端无法区分"资源不存在"与"方法不支持"，重试逻辑走错分支 |
+| 2 | `POST /booking` 缺任一必填字段（含空 body） | 500 | 400 | 无入参校验层，NPE 直接冒到 5xx，污染错误率监控 |
+| 3 | `totalprice="abc"` | 200，落库 `null` | 400 | 脏数据静默入库，账单/统计按 null 处理会算错钱 |
+| 4 | `checkin="2026-13-45"` | 200，落库 `0NaN-aN-aN` | 400 | 非法日期入库，按日期查询与排序全部失真 |
+| 5 | `checkout` 早于 `checkin`、入住日期为过去、`totalprice=-100` | 全部 200 | 400 | 业务规则校验缺失 |
+| 6 | `POST /auth` 凭证错误 | 200 + `reason` | 401 | 网关/WAF 按状态码判定失败会漏掉爆破流量 |
+| 7 | 同一接口对类型错误有三种反应（400 / 500 / 200 置空） | — | 统一 400 | 错误处理分散在各 handler，无统一中间件 |
+
+> 另有一条属设计限制而非缺陷：靶场只有 `admin` 单账号，任何有效 token 都能改任意订单，没有资源归属校验。多租户场景下即水平越权，但靶场本就没做账号隔离，不作为高危漏洞上报。
 
 ## 用例清单
 
@@ -92,13 +120,22 @@ URL、请求头、超时、日志统一收在 `api/base.py`。换域名或加统
 |---|---|---|
 | test_auth.py::3 条 | 正确凭证取 token / 错误凭证 / token 格式 | 正向 + 异常 |
 | test_create_booking（4 组参数化） | 标准数据、仅必填、中文长文本、零价格最短行程 | 正向 |
-| test_get_booking_by_id | 单条查询字段与创建时一致 | 正向 |
+| test_get_booking_by_id | 单条查询字段与创建时一致 + schema 校验 | 正向 |
 | test_get_booking_list | 列表仅返回 bookingid，无明细 | 正向 |
 | test_filter_by_firstname | 按姓名筛选命中 | 正向 |
 | test_update_booking | PUT 全量替换 + 复查落库 | 正向 |
 | test_delete_booking | DELETE 返回 201，删后 GET 404 | 正向 |
+| test_booking_negative.py::鉴权 4 条 | 无 token / 错 token 改删；403 后数据仍在 | 异常 |
+| ::不存在 id 4 条 | GET 404；PUT/DELETE 返 405；重复删除 | 异常 |
+| ::必填缺失 7 条 | 缺 5 个必填字段 / 空 body / 缺 checkin → 500 | 异常 |
+| ::类型错误 3 条 | 金额字符串→null、布尔字符串→true、日期字符串→500 | 异常 |
+| ::超长与注入 2 条 | 1000 字符照收、HTML 原样存储 | 异常 |
+| ::日期规则 3 条 | 13 月→`0NaN-aN-aN`、离店早于入住、过去日期 | 异常 |
+| ::字段边界 3 条 | 负金额、多余字段被丢弃、POST 非幂等 | 异常 |
+| ::归属 1 条 | 任意 token 可改他人订单 | 异常 |
 
-共 12 条，全部通过。运行：`pytest -v`
+**共 39 条：正向 12 条 + 异常 27 条，全部通过。** 运行：`pytest -v`
+连跑两遍后库内数据量不增长（`created_ids` 清理链生效）。
 
 ## 进度
 

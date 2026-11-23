@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CreateBookingResponse",
+  "description": "POST /booking 成功响应的外层信封。内层 booking 由 schemas/booking.json 单独校验，避免跨文件 $ref 带来的解析器配置成本。",
+  "type": "object",
+  "required": [
+    "bookingid",
+    "booking"
+  ],
+  "properties": {
+    "bookingid": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "booking": {
+      "type": "object",
+      "required": [
+        "firstname",
+        "lastname",
+        "totalprice",
+        "depositpaid",
+        "bookingdates"
+      ]
+    }
+  },
+  "additionalProperties": false
+}

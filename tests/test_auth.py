@@ -8,11 +8,15 @@
 第 2 周开始补 booking 的 CRUD，第 3 周补异常与 schema 校验。
 """
 
+import allure
 import pytest
 
 from api.auth_api import AuthAPI
 from api.base import BaseAPI
 from api.health_api import HealthAPI
+
+pytestmark = allure.feature("鉴权")
+
 
 @pytest.mark.smoke
 def test_ping_returns_201(api, base_url):

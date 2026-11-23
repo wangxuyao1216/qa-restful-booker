@@ -1,7 +1,10 @@
+import allure
 import pytest
 from conftest import load_case, BASE_PAYLOAD
 
 CREATE_CASES = load_case("create")
+
+pytestmark = allure.feature("预订 CRUD")
 
 
 @pytest.mark.parametrize("case", CREATE_CASES, ids=[c["case"] for c in CREATE_CASES])

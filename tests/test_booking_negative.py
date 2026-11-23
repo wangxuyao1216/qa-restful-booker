@@ -6,11 +6,12 @@
 探针脚本：scripts/probe_negative.py（改了靶场版本就重跑它，再回来改用例）
 """
 
+import allure
 import pytest
 
 from conftest import BASE_PAYLOAD
 
-pytestmark = pytest.mark.negative
+pytestmark = [pytest.mark.negative, allure.feature("预订异常")]
 
 NONEXISTENT_ID = 999999
 

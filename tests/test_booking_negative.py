@@ -238,3 +238,41 @@ def test_any_token_can_update_others_booking(api, base_url, token, created_ids):
     )
     assert r.status_code == 200, r.text
     assert api.get(f"{base_url}/booking/{bid}").json()["firstname"] == "Hijack"
+
+
+# ---------------- 八、协议细节与校验顺序 ----------------
+
+def test_405_response_lacks_allow_header(api, base_url, token):
+    """[缺陷] 405 按 RFC 9110 必须带 Allow 头，实测没有。
+
+    这条比"断言状态码是 405"多走一步：405 的语义是"资源存在但方法不支持"，
+    所以协议要求用 Allow 告知支持哪些方法。缺 Allow 说明它是路由兜底返回，
+    而不是真的按 405 语义返回——客户端据此无法区分"不支持"与"找不到"。
+    """
+    r = api.put(
+        f"{base_url}/booking/{NONEXISTENT_ID}",
+        json=BASE_PAYLOAD,
+        headers={"Cookie": f"token={token}"},
+    )
+    assert r.status_code == 405, r.text
+    assert "Allow" not in r.headers, f"意外带了 Allow 头: {r.headers.get('Allow')}"
+
+
+def test_put_nonexistent_with_empty_body_returns_400(api, base_url, token):
+    """[对照实验] 同一个不存在的 id：合法 body 返 405，空 body 返 400。
+
+    能推出"请求体校验发生在记录查找之前"——若先查记录，两种情况都该是 405。
+    这类用例的价值不在断言本身，而在于它能排除掉一种解释；
+    面试被问"你怎么定位"时，这就是可复述的推理过程。
+    """
+    ck = {"Cookie": f"token={token}"}
+    legal = api.put(f"{base_url}/booking/{NONEXISTENT_ID}", json=BASE_PAYLOAD, headers=ck)
+    empty = api.put(f"{base_url}/booking/{NONEXISTENT_ID}", json={}, headers=ck)
+    assert legal.status_code == 405, legal.text
+    assert empty.status_code == 400, empty.text
+
+
+def test_get_booking_with_nonnumeric_id_returns_404(api, base_url):
+    """路径参数传非数字：404 而非 500，说明路由层做了类型约束，异常没冒到业务层。"""
+    r = api.get(f"{base_url}/booking/abc")
+    assert r.status_code == 404, r.text

@@ -36,7 +36,7 @@ qa-restful-booker/
 ├── tests/
 │   ├── test_auth.py         # 鉴权用例
 │   ├── test_booking_crud.py # CRUD 正向用例（YAML 参数化）
-│   └── test_booking_negative.py  # 异常/边界用例（27 条）
+│   └── test_booking_negative.py  # 异常/边界用例（30 条）
 ├── scripts/
 │   └── probe_negative.py    # 异常行为探针，先探后写，输出实测状态码
 ├── docs/
@@ -73,6 +73,7 @@ pip install -r requirements.txt
 pytest                          # 全量
 pytest -m smoke                 # 只跑冒烟
 pytest -m negative              # 只跑异常用例
+pytest -n 4                     # 4 进程并行（42 条规模下反而慢 0.4 秒，留作扩展）
 BASE_URL=http://其他地址 pytest  # 换被测环境
 ```
 
@@ -91,7 +92,7 @@ URL、请求头、超时、日志统一收在 `api/base.py`。换域名或加统
 **为什么 fixture 用 session 级**
 `api` 复用 TCP 连接；`token` 整个会话只登录一次，避免每条用例都打 `/auth`。
 
-这个选择有边界：`/auth` 签发的 token 有效期约 10 分钟，而 session 级 fixture 一轮只登录一次。当前 39 条跑 2 秒，无影响；一旦用例规模增长到单轮超过 token 有效期，所有需要鉴权的用例会连续 403。届时的正确改法是加一个「捕获 403 → 重新 `/auth` → 重试一次」的 fixture，而不是把 scope 降到 function 级——后者会让每条用例都多打一次 `/auth`，拿执行时间换稳定性，不划算。
+这个选择有边界：`/auth` 签发的 token 有效期约 10 分钟，而 session 级 fixture 一轮只登录一次。当前 42 条跑 2 秒，无影响；一旦用例规模增长到单轮超过 token 有效期，所有需要鉴权的用例会连续 403。届时的正确改法是加一个「捕获 403 → 重新 `/auth` → 重试一次」的 fixture，而不是把 scope 降到 function 级——后者会让每条用例都多打一次 `/auth`，拿执行时间换稳定性，不划算。
 
 **为什么断言要看真实响应，不按直觉写**
 `/auth` 密码错误时返回的是 `200` + `{"reason": "Bad credentials"}`，而不是 `401`。用例按接口真实行为断言，否则测试会假绿。
@@ -138,8 +139,9 @@ URL、请求头、超时、日志统一收在 `api/base.py`。换域名或加统
 | ::日期规则 3 条 | 13 月→`0NaN-aN-aN`、离店早于入住、过去日期 | 异常 |
 | ::字段边界 3 条 | 负金额、多余字段被丢弃、POST 非幂等 | 异常 |
 | ::归属 1 条 | 任意 token 可改他人订单 | 异常 |
+| ::协议与校验顺序 3 条 | 405 缺 `Allow` 头、body 校验先于记录查找、非数字 id 返 404 | 异常 |
 
-**共 39 条：正向 12 条 + 异常 27 条，全部通过。** 运行：`pytest -v`
+**共 42 条：正向 12 条 + 异常 30 条，全部通过。** 运行：`pytest -v`
 连跑两遍后库内数据量不增长（`created_ids` 清理链生效）。
 
 ## 报告示例
@@ -154,8 +156,8 @@ URL、请求头、超时、日志统一收在 `api/base.py`。换域名或加统
 
 | 指标 | 数值 | 环境 |
 |---|---|---|
-| 用例总数 | 39（正向 12 / 异常 27） | — |
-| 本地全量耗时 | 2.0 秒 | Windows 11 + Python 3.13 + 本地 Docker |
+| 用例总数 | 42（正向 12 / 异常 30） | — |
+| 本地全量耗时 | 2.2 秒 | Windows 11 + Python 3.13 + 本地 Docker |
 | CI 全流程耗时 | 33 秒 | GitHub Actions ubuntu-latest（含拉镜像、起服务、装依赖、执行用例） |
 
 ## 进度
@@ -163,7 +165,7 @@ URL、请求头、超时、日志统一收在 `api/base.py`。换域名或加统
 - [x] 骨架搭建：目录分层、请求基类、三个 fixture
 - [x] 鉴权用例（ping / 登录成功 / 登录失败）
 - [x] booking CRUD 正向用例 + YAML 参数化
-- [x] 异常用例 27 条（缺字段 / 类型错误 / 非法日期 / 不存在 id / 无 token / 越权）+ JSON Schema 契约校验
+- [x] 异常用例 30 条（缺字段 / 类型错误 / 非法日期 / 不存在 id / 无 token / 越权 / 协议细节）+ JSON Schema 契约校验
 - [x] Allure 报告（3 个 feature 分组：鉴权 / 预订 CRUD / 预订异常）+ GitHub Actions 自动执行
 
-当前用例总数 **39 条**（正向 12 / 异常 27），连跑两遍库内记录数稳定 8 条。
+当前用例总数 **42 条**（正向 12 / 异常 30），连跑两遍库内记录数不增长。

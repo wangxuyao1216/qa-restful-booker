@@ -142,12 +142,28 @@ URL、请求头、超时、日志统一收在 `api/base.py`。换域名或加统
 **共 39 条：正向 12 条 + 异常 27 条，全部通过。** 运行：`pytest -v`
 连跑两遍后库内数据量不增长（`created_ids` 清理链生效）。
 
+## 报告示例
+
+![Allure 报告概览](docs/images/allure-overview.png)
+
+![异常用例详情](docs/images/allure-case-detail.png)
+
+## 实测数据
+
+均为本机与 CI 实测值，非估算。
+
+| 指标 | 数值 | 环境 |
+|---|---|---|
+| 用例总数 | 39（正向 12 / 异常 27） | — |
+| 本地全量耗时 | 2.0 秒 | Windows 11 + Python 3.13 + 本地 Docker |
+| CI 全流程耗时 | 33 秒 | GitHub Actions ubuntu-latest（含拉镜像、起服务、装依赖、执行用例） |
+
 ## 进度
 
 - [x] 骨架搭建：目录分层、请求基类、三个 fixture
 - [x] 鉴权用例（ping / 登录成功 / 登录失败）
 - [x] booking CRUD 正向用例 + YAML 参数化
 - [x] 异常用例 27 条（缺字段 / 类型错误 / 非法日期 / 不存在 id / 无 token / 越权）+ JSON Schema 契约校验
-- [ ] Allure 报告 + GitHub Actions
+- [x] Allure 报告（3 个 feature 分组：鉴权 / 预订 CRUD / 预订异常）+ GitHub Actions 自动执行
 
 当前用例总数 **39 条**（正向 12 / 异常 27），连跑两遍库内记录数稳定 8 条。

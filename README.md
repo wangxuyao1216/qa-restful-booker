@@ -158,7 +158,16 @@ URL、请求头、超时、日志统一收在 `api/base.py`。换域名或加统
 |---|---|---|
 | 用例总数 | 42（正向 12 / 异常 30） | — |
 | 本地全量耗时 | 2.2 秒 | Windows 11 + Python 3.13 + 本地 Docker |
-| CI 全流程耗时 | 33 秒 | GitHub Actions ubuntu-latest（含拉镜像、起服务、装依赖、执行用例） |
+| CI 全流程耗时 | 32 秒（job）/ 36 秒（含排队） | GitHub Actions ubuntu-latest，含拉镜像、起服务、装依赖、执行用例（run 47749643692 实测） |
+
+## 常见卡点（Windows 本机复现）
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| `curl /ping` 一直返回 000 | 容器还在初始化，首次要拉镜像 | 等 10–30 秒重试；`docker compose logs -f` 看启动日志 |
+| `docker compose up -d` 报 3001 端口被占用 | 上次容器没停，或本机已有服务占用 | `docker ps` 找到占用者，`docker compose down` 后重起 |
+| PowerShell 里 `activate` 被执行策略拒绝 | 脚本执行策略限制 | `Set-ExecutionPolicy -Scope Process Bypass` 后重试 |
+| `pytest` 全红且全是连接错误 | 没先起被测服务 | 先做「快速开始」第 1 步，`/ping` 返 201 再跑 |
 
 ## 进度
 

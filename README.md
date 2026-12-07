@@ -29,7 +29,8 @@ qa-restful-booker/
 ├── api/
 │   ├── base.py              # 请求基类：URL 拼接、超时、日志、状态码断言
 │   ├── auth_api.py          # POST /auth
-│   └── booking_api.py       # booking 资源 CRUD
+│   ├── booking_api.py       # booking 资源 CRUD
+│   └── health_api.py        # GET /ping 探活（冒烟用）
 ├── data/                    # 测试数据（YAML）
 ├── schemas/                 # JSON Schema 契约
 ├── tests/
